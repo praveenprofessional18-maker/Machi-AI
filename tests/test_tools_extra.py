@@ -13,3 +13,7 @@ def test_parent_path_is_blocked(tmp_path):
 def test_workspace_is_created(tmp_path):
     WorkspaceBoundary(tmp_path / "new")
     assert (tmp_path / "new").is_dir()
+
+def test_folder_is_created(tmp_path):
+    FileTools(tmp_path).create_folder("a/b")
+    assert (tmp_path / "a" / "b").is_dir()
