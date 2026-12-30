@@ -9,3 +9,7 @@ def test_blank_path_is_rejected(tmp_path):
 def test_parent_path_is_blocked(tmp_path):
     with pytest.raises(ToolError, match="escapes"):
         WorkspaceBoundary(tmp_path / "w").resolve("../a.txt")
+
+def test_workspace_is_created(tmp_path):
+    WorkspaceBoundary(tmp_path / "new")
+    assert (tmp_path / "new").is_dir()
