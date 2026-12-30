@@ -2,3 +2,6 @@ from machi_ai.brain import DigitalBrain
 
 def test_tamil_script_is_detected():
     assert DigitalBrain().understand("வணக்கம்").language == "tamil"
+
+def test_requested_language_wins():
+    assert DigitalBrain().understand("hello", "tanglish").language == "tanglish"
