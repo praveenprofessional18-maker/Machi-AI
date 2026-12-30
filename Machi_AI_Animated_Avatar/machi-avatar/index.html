@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Machi AI — Animated Avatar</title>
+<link rel="stylesheet" href="avatar.css">
+<style>
+:root { color-scheme:dark; font-family:system-ui,sans-serif; background:#060c14; color:#e3edf6; }
+*{box-sizing:border-box}
+body {margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 38%,#13364d 0%,#090e18 48%,#060a11 80%);}
+main{max-width:780px;margin:auto;padding:24px 20px 36px;text-align:center}
+h1{margin:0;font-size:clamp(20px,4vw,28px);font-weight:600;letter-spacing:.02em}
+.stage{position:relative;margin:12px auto 17px;display:grid;place-items:center;min-height:420px}
+.stage:before{content:"";position:absolute;bottom:2%;width:min(260px,60%);height:50px;background:#30b8f129;filter:blur(23px);border-radius:50%}
+.stage .machi-avatar{width:min(100%,238px)}
+.status{display:flex;gap:9px;align-items:center;justify-content:center;margin-bottom:20px;text-transform:capitalize;letter-spacing:.03em;color:#85def6}
+.status:before{content:"";width:9px;height:9px;border-radius:50%;background:#79d7e9;box-shadow:0 0 13px #7ae7ff}
+.controls{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button,input,select{font:inherit}
+button{border:1px solid #365568;background:#0e1b28;color:#dcecf5;padding:10px 14px;border-radius:9px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#1b3b4f;border-color:#67c9e8}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #8ce5ff;outline-offset:2px}
+.speech{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}
+input{flex:1;min-width:180px;color:inherit;background:#101b27;border:1px solid #365568;padding:11px;border-radius:9px}
+select{background:#101b27;border:1px solid #365568;color:inherit;border-radius:9px;padding:9px}
+#speak{background:#8dddf0;color:#06141e;border-color:#8dddf0;font-weight:600}
+.note{color:#9baab6;font-size:13px;line-height:1.5;margin:12px 0}
+@media(max-width:480px){main{padding:18px 12px}.stage{min-height:350px}.stage .machi-avatar{width:200px}}
+</style>
+</head>
+<body><main>
+<h1>Machi AI</h1>
+<div class="stage"><div id="avatar"></div></div>
+<div id="status" class="status" aria-live="polite">Idle</div>
+<div class="controls" aria-label="Preview character actions">
+<button data-state="idle">Idle</button><button data-state="listening">Listening</button><button data-state="thinking">Thinking</button><button data-state="speaking">Speaking</button><button data-state="greeting">Wave</button><button data-state="happy">Happy</button><button data-state="explaining">Explain</button><button data-state="error">Confused</button>
+</div>
+<div class="speech">
+<input id="speechText" aria-label="Speech preview text" value="Hi! I am Machi, your personal AI assistant.">
+<select id="lang" aria-label="Speech language"><option value="en-IN">English</option><option value="ta-IN">Tamil</option></select>
+<button id="speak">Speak</button><button id="stop">Stop</button>
+</div>
+<p class="note" id="note">Action preview only. Speech uses voices installed in your browser or operating system.</p>
+</main>
+<script src="avatar.js"></script>
+<script>
+const avatar = new MachiAvatar(document.getElementById('avatar'));
+window.avatar = avatar;
+const status = document.getElementById('status');
+const note = document.getElementById('note');
+const buttons = Array.from(document.querySelectorAll('[data-state]')).filter(b => b.tagName === 'BUTTON');
+function update(state) {
+  status.textContent = state;
+  for (const el of buttons) el.setAttribute('aria-pressed', String(el.dataset.state === state));
+}
+avatar.root.addEventListener('machi:statechange',e=>update(e.detail.state));
+update('idle');
+for (const b of buttons) b.addEventListener('click',()=>{
+  if (avatar.speechCleanup) avatar.speechCleanup();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  avatar.setState(b.dataset.state);
+});
+document.getElementById('speak').addEventListener('click',()=>{
+  const text = document.getElementById('speechText').value.trim();
+  if (!text) {note.textContent='Enter text first.';return;}
+  if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {note.textContent='Speech synthesis is unavailable in this browser.';return;}
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = document.getElementById('lang').value;
+  avatar.bindUtterance(utterance);
+  utterance.addEventListener('start',()=>note.textContent='Voice playback is active.');
+  utterance.addEventListener('end',()=>note.textContent='Speech finished.');
+  utterance.addEventListener('error',e=>note.textContent='Speech could not play: '+e.error+'. Try an installed voice.');
+  speechSynthesis.speak(utterance);
+});
+document.getElementById('stop').addEventListener('click',()=>{
+  if (avatar.speechCleanup) avatar.speechCleanup();
+  if('speechSynthesis' in window) speechSynthesis.cancel();
+  avatar.setState('idle');
+});
+window.addEventListener('pagehide',()=>avatar.destroy(),{once:true});
+</script>
+</body></html>
