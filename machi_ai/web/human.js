@@ -156,3 +156,154 @@
     });
     return character;
   }
+
+  async function api(path, options = {}) {
+    const response = await fetch(path, options);
+    const body = await response.json().catch(() => ({error: response.statusText}));
+    if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`);
+    return body;
+  }
+
+  async function ensureConversation() {
+    if (conversationId) return;
+    const result = await api("/api/conversations", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({title: "Human Mode"})
+    });
+    conversationId = result.conversation_id;
+  }
+
+
+  async function sendText(message) {
+    errorEl.hidden = true;
+    await ensureConversation();
+    setState("thinking");
+    let response;
+    try {
+      response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          conversation_id: conversationId,
+          message,
+          language: languageSelect.value
+        })
+      });
+    } catch (error) {
+      showError(error.message);
+      setState("error");
+      throw error;
+    }
+    if (!response.ok) {
+      showError(`Chat HTTP ${response.status}`);
+      setState("error");
+      throw new Error(`Chat HTTP ${response.status}`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let answer = "";
+    let completed = false;
+    const parser = window.MachiSseParser.create(data => {
+      if (data.done) {
+        completed = true;
+        return;
+      }
+      if (data.error) throw new Error(data.error);
+      if (data.status === "completed") {
+        answer = formatToolResult(data);
+      } else if (data.status) {
+        throw new Error(data.message || "Tool request requires attention");
+      } else if (data.content) {
+        answer += data.content;
+      }
+    });
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      parser.push(decoder.decode(value, {stream: true}));
+      if (completed) break;
+    }
+    parser.push(decoder.decode());
+    parser.finish();
+    if (!completed) throw new Error("Incomplete SSE response");
+    if (!answer) throw new Error("MACHI returned no text response");
+    speak(answer);
+  }
+
+  function formatToolResult(result) {
+    const data = result.data || {};
+    if (typeof data.content === "string") return `${result.message}\n${data.content}`;
+    if (typeof data.output === "string") return `${result.message}\n${data.output}`;
+    if (typeof data.preview_url === "string") {
+      return `${result.message}\nPreview: ${data.preview_url}\nProject: ${data.project_path}`;
+    }
+    return result.message;
+  }
+
+  function speak(text) {
+    if (muted || !("speechSynthesis" in window)) {
+      setState("idle");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    stopListening();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const language = voiceSettings.language || languageSelect.value;
+    utterance.lang = language;
+    const voices = window.speechSynthesis.getVoices();
+    const voice = voices.find(item => item.voiceURI === voiceSettings.voiceURI)
+      || voices.find(item => item.lang === language)
+      || voices.find(item => item.lang.startsWith(language.slice(0, 2)));
+    if (voice) utterance.voice = voice;
+    utterance.pitch = voiceSettings.pitch;
+    utterance.rate = voiceSettings.speed;
+    utterance.volume = voiceSettings.volume;
+    if (character) {
+      character.bindUtterance(utterance);
+    }
+    utterance.onstart = () => setState("speaking");
+    utterance.onend = () => setState("idle");
+    utterance.onerror = () => {
+      showError("Synthetic speech is unavailable.");
+      setState("error");
+    };
+    const lower = text.toLowerCase();
+    if (/(\bhi\b|vanakkam|hello|hai)\b/.test(lower)) {
+      setState("greeting");
+    } else if (/\b(great|good|nice|thanks|thank you|excellent)\b/.test(lower)) {
+      setState("happy");
+    } else if (text.length > 260 || /\b(here is|steps|first|second|explain|because)\b/.test(lower)) {
+      setState("explaining");
+    }
+    subtitleEl.textContent = subtitles.checked ? text : "";
+    window.speechSynthesis.speak(utterance);
+    window.setTimeout(() => {
+      if (overlay.dataset.state === "thinking" && !window.speechSynthesis.speaking) {
+        setState("idle");
+      }
+    }, 1500);
+  }
+
+  async function startListening() {
+    try {
+      const status = await api("/api/human/status");
+      const three = status.three || {};
+      subtitleEl.textContent = three.available
+        ? "3D character ready."
+        : "Text fallback ready · 2D character · rigged 3D model not present";
+      if (!status.stt.available) {
+        showError("Local speech-to-text is unavailable. Use text fallback.");
+        setState("idle");
+        return;
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = event => chunks.push(event.data);
