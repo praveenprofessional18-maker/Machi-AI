@@ -406,3 +406,141 @@ class MachiRequestHandler(BaseHTTPRequestHandler):
         language = body.get("language", self.machi_server.settings.language_preference)
         if not isinstance(conversation_id, int):
             self._send_json(400, {"error": "conversation_id must be an integer"})
+            return
+        if not isinstance(message, str) or not message.strip():
+            self._send_json(400, {"error": "message must be a non-empty string"})
+            return
+        if model is not None and not isinstance(model, str):
+            self._send_json(400, {"error": "model must be a string"})
+            return
+        if not isinstance(language, str):
+            self._send_json(400, {"error": "language must be a string"})
+            return
+        try:
+            storage = self.machi_server.storage
+            storage.add_message(conversation_id, "user", message.strip())
+            self._record_memory_from_message(conversation_id, message.strip())
+            if storage.get_conversation_title(conversation_id) == "New conversation":
+                storage.update_conversation_title(conversation_id, message.strip())
+            storage.record_audit("chat.request", {
+                "conversation_id": conversation_id,
+                "language": language,
+                "model": model,
+            })
+            brain = DigitalBrain()
+            analysis = brain.understand(message.strip(), language)
+            plan = brain.plan(analysis, message.strip())
+            storage.record_audit("brain.understood", {
+                "conversation_id": conversation_id,
+                "intent": analysis.intent,
+                "language": analysis.language,
+                "complexity": analysis.complexity,
+                "plan": plan,
+            })
+            previous_question_request = bool(re.search(
+                r"\b(previous|prior|earlier|last)\b.*\b(question|asked|message)\b"
+                r"|what did i ask",
+                message.strip().lower(),
+            ))
+            if previous_question_request:
+                previous = storage.get_previous_user_message(conversation_id)
+                if previous:
+                    result = ToolResult(
+                        "completed",
+                        f"Your previous question was: {previous}",
+                        data={"previous_question": previous},
+                    )
+                else:
+                    result = ToolResult(
+                        "completed",
+                        "I could not find an earlier user question in this conversation.",
+                    )
+                self._send_tool_stream(storage, conversation_id, result)
+                return
+            website_result = self.machi_server.router.execute_website_request(
+                message.strip(), conversation_id
+            )
+            if website_result is not None:
+                self._send_tool_stream(storage, conversation_id, website_result)
+                return
+            tool_result = self.machi_server.router.execute_tool_request(
+                message.strip(), conversation_id
+            )
+            if tool_result is not None:
+                self._send_tool_stream(storage, conversation_id, tool_result)
+                return
+            self.machi_server.router.route(message.strip())
+            history = storage.get_messages(conversation_id, self.machi_server.settings.context_limit)
+            provider_messages = [
+                {"role": item["role"], "content": item["content"]}
+                for item in history
+                if item["role"] in ("user", "assistant")
+            ]
+            language_value = {
+                "en-US": "english",
+                "en-IN": "tanglish",
+                "ta-IN": "tamil",
+            }.get(language.lower(), language.lower())
+            language_instruction = {
+                "english": "Respond in English.",
+                "tamil": "Respond in Tamil.",
+                "tanglish": "Respond in natural Tanglish (Tamil words written in Latin letters).",
+                "auto": "Match the user's language; ask for clarification if uncertain.",
+            }.get(language_value, "Ask for clarification about the requested language.")
+            all_memory = storage.list_memory()
+            memory_entries = brain.relevant_memory(message.strip(), all_memory)
+            memory_text = "\n".join(
+                f"- {item['key']}: {item['value']}"
+                for item in memory_entries[:20]
+            )
+            memory_instruction = (
+                f"\nPermanent user memory:\n{memory_text}"
+                if memory_text else ""
+            )
+            analysis_instruction = (
+                f"\nTask analysis: intent={analysis.intent}; "
+                f"language={analysis.language}; complexity={analysis.complexity}; "
+                f"plan={' -> '.join(plan)}."
+                "\nKeep the answer concise, relevant, and non-repetitive."
+            )
+            provider_messages.insert(0, {
+                "role": "system",
+                "content": (
+                    f"{MACHI_SYSTEM_PROMPT}\nLanguage preference: {language_instruction}"
+                    f"{memory_instruction}{analysis_instruction}"
+                ),
+            })
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            chunks: list[str] = []
+            try:
+                for chunk in self.machi_server.provider.stream_chat(provider_messages, model):
+                    chunks.append(chunk)
+                    self.wfile.write(
+                        f"data: {json.dumps({'content': chunk})}\n\n".encode("utf-8")
+                    )
+                    self.wfile.flush()
+                full_response = "".join(chunks)
+                if not full_response:
+                    raise InferenceError("Ollama returned an empty response")
+                storage.add_message(conversation_id, "assistant", full_response)
+                storage.record_audit("chat.completed", {
+                    "conversation_id": conversation_id,
+                    "response_chars": len(full_response),
+                })
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+            except (InferenceError, OSError) as exc:
+                storage.record_audit("chat.failed", {
+                    "conversation_id": conversation_id,
+                    "error": str(exc),
+                })
+                self.wfile.write(
+                    f"data: {json.dumps({'error': str(exc)})}\n\n".encode("utf-8")
+                )
+                self.wfile.flush()
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
