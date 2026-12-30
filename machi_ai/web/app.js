@@ -147,3 +147,153 @@ async function refreshPermissions() {
 }
 
 async function refreshPreviews() {
+  const response = await api("/api/previews");
+  const {previews} = await response.json();
+  previewsEl.innerHTML = "";
+  previews.forEach(item => {
+    const div = document.createElement("div");
+    div.className = "preview-item";
+    const link = document.createElement("a");
+    link.href = item.url;
+    link.target = "_blank";
+    link.textContent = item.id;
+    const button = document.createElement("button");
+    button.textContent = "Stop";
+    button.onclick = async () => {
+      await api(`/api/previews/${item.id}/stop`, {method:"POST"});
+      await refreshPreviews();
+    };
+    div.append(link, button);
+    previewsEl.appendChild(div);
+  });
+}
+
+function formatToolResult(result) {
+  const data = result.data || {};
+  if (typeof data.content === "string") return `${result.message}\n${data.content}`;
+  if (typeof data.output === "string") return `${result.message}\n${data.output}`;
+  if (typeof data.preview_url === "string") {
+    return `${result.message}\nPreview: ${data.preview_url}\nProject: ${data.project_path}`;
+  }
+  if (Array.isArray(data.entries)) {
+    return `${result.message}\n${data.entries.map(item => `${item.type}: ${item.name}`).join("\n")}`;
+  }
+  if (Array.isArray(data.matches)) {
+    return `${result.message}\n${data.matches.map(item => `${item.path}:${item.line}: ${item.text}`).join("\n")}`;
+  }
+  return result.message;
+}
+
+async function loadConversation(id) {
+  conversationId = id;
+  const response = await api(`/api/conversations/${id}/messages`);
+  const {messages} = await response.json();
+  messagesEl.innerHTML = "";
+  messages.forEach(item => addMessage(item.role, item.content));
+}
+
+function addMessage(role, content) {
+  const div = document.createElement("div");
+  div.className = `message ${role}`;
+  div.textContent = content;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return div;
+}
+
+async function createConversation() {
+  const response = await api("/api/conversations", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({title:"New conversation"})
+  });
+  const body = await response.json();
+  conversationId = body.conversation_id;
+  messagesEl.innerHTML = "";
+  await refreshHistory();
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!conversationId) await createConversation();
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = "";
+  errorEl.hidden = true;
+  addMessage("user", message);
+  const assistant = addMessage("assistant", "");
+  setCoreState("thinking");
+  try {
+    const response = await api("/api/chat", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        conversation_id:conversationId,
+        message,
+        language:languageSelect.value
+      })
+    });
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let completed = false;
+    const parser = createSseParser(data => {
+      if (data.done) {
+        completed = true;
+        setCoreState("completed");
+        window.setTimeout(() => setCoreState("idle"), 900);
+        return;
+      }
+      if (data.error) throw new Error(data.error);
+      if (data.status) {
+        assistant.remove();
+        if (data.status === "approval_required") {
+          setCoreState("error");
+          addMessage("assistant", data.message);
+          refreshPermissions();
+        } else if (data.status === "completed") {
+          setCoreState("completed");
+          addMessage("assistant", formatToolResult(data));
+        } else {
+          errorEl.textContent = data.message;
+          errorEl.hidden = false;
+        }
+        return;
+      }
+      if (data.content) {
+        setCoreState("generating");
+        assistant.textContent += data.content;
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      }
+    });
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      parser.push(decoder.decode(value, {stream:true}));
+      if (completed) break;
+    }
+    parser.push(decoder.decode());
+    parser.finish();
+    if (!completed) throw new Error("Incomplete SSE response");
+  } catch (error) {
+    errorEl.textContent = error.message;
+    errorEl.hidden = false;
+    assistant.remove();
+  }
+  await refreshHistory();
+  await refreshStatus();
+  await refreshTasks();
+  await refreshPermissions();
+  await refreshPreviews();
+});
+
+document.getElementById("new-chat").onclick = createConversation;
+document.getElementById("human-mode-button").onclick = activateHumanMode;
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
+refreshStatus();
+refreshHistory();
+refreshTasks();
+refreshPermissions();
+refreshPreviews();
