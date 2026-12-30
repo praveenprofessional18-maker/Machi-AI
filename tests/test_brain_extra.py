@@ -16,3 +16,7 @@ def test_context_plan_uses_history():
     brain = DigitalBrain()
     plan = brain.plan(brain.understand("earlier topic"), "earlier topic")
     assert plan[0] == "retrieve conversation context"
+
+def test_memory_limit_is_applied():
+    items = [{"key": "food", "value": str(i)} for i in range(3)]
+    assert len(DigitalBrain().relevant_memory("food", items, limit=2)) == 2
