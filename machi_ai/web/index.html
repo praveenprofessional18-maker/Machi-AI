@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MACHI AI</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"></span>MACHI <b>AI</b></div>
+      <button id="new-chat" class="primary">+ New conversation</button>
+      <div class="section-label">HISTORY</div>
+      <div id="history" class="history"></div>
+      <div class="section-label">TASKS</div>
+      <div id="tasks" class="tasks"></div>
+      <div class="section-label">PERMISSIONS</div>
+      <div id="permissions" class="permissions"></div>
+      <div class="section-label">PREVIEW SERVERS</div>
+      <div id="previews" class="previews"></div>
+      <div class="status-card">
+        <div><span class="pulse"></span><span id="provider-status">Checking provider...</span></div>
+        <small id="hardware-status">Reading hardware...</small>
+      </div>
+    </aside>
+    <section class="workspace">
+      <header>
+        <div>
+          <div class="eyebrow">LOCAL AI OPERATIONS</div>
+          <h1>Personal intelligence, <em>under your control.</em></h1>
+        </div>
+        <div id="system-badges" class="badges"></div>
+        <button id="human-mode-button" class="living-avatar-button" type="button" aria-label="Talk to Machi" title="Talk to Machi">
+          <span class="living-avatar-face" aria-hidden="true"></span>
+          <span class="living-avatar-label">TALK TO MACHI</span>
+        </button>
+      </header>
+      <div id="messages" class="messages">
+        <div class="welcome">
+          <div id="ai-core" class="ai-core" data-state="idle" aria-label="Machi AI idle">
+            <span class="ai-core-orbit orbit-a"></span>
+            <span class="ai-core-orbit orbit-b"></span>
+            <span class="ai-core-particles"></span>
+            <span class="ai-core-symbol">M</span>
+          </div>
+          <h2>Ready for your command.</h2>
+          <p>Local chat, persistent history, and transparent system status.</p>
+        </div>
+      </div>
+      <div id="error" class="error" hidden></div>
+      <form id="chat-form" class="composer">
+        <textarea id="chat-input" rows="1" placeholder="Ask MACHI AI..." required></textarea>
+        <select id="chat-language" aria-label="Chat language">
+          <option value="auto">AUTO</option>
+          <option value="tanglish" selected>TANGLISH</option>
+          <option value="tamil">TAMIL</option>
+          <option value="english">ENGLISH</option>
+        </select>
+        <button type="submit" aria-label="Send message">SEND <span>→</span></button>
+      </form>
+      <footer>OFFLINE-FIRST · SQLITE MEMORY · LOCAL OLLAMA</footer>
+    </section>
+  </main>
+  <section id="human-mode" class="human-mode" hidden>
+    <button id="human-back" class="human-back">← NORMAL CHAT</button>
+    <div class="human-stage">
+      <div id="machi-character" class="human-character" aria-label="Machi AI animated character"></div>
+      <div id="human-state" class="human-state">IDLE</div>
+      <div id="human-subtitle" class="human-subtitle">Text fallback ready.</div>
+      <div class="human-controls">
+        <div class="human-primary-controls">
+          <button id="human-mic">MIC</button>
+          <button id="human-mute">MUTE</button>
+          <button id="human-stop">STOP</button>
+        </div>
+        <div class="human-options">
+          <label><input id="human-subtitles" type="checkbox" checked> SUBTITLES</label>
+          <select id="human-language" aria-label="Speech language">
+            <option value="en-IN" selected>Tanglish</option>
+            <option value="ta-IN">Tamil</option>
+            <option value="en-US">English</option>
+          </select>
+        </div>
+      </div>
+      <button id="voice-studio-open" class="voice-studio-open" type="button">VOICE STUDIO</button>
+      <form id="human-text-form" class="human-text-form">
+        <input id="human-text" type="text" placeholder="Type a message..." required>
+        <button type="submit">SEND</button>
+      </form>
+      <div id="human-error" class="human-error" hidden></div>
+      <small class="human-note">Lightweight 2D character · approximate voice-synced mouth movement · local text fallback</small>
+    </div>
+  </section>
+  <dialog id="voice-studio" class="voice-studio">
+    <form id="voice-studio-form" method="dialog">
+      <div class="voice-studio-header">
+        <div>
+          <span class="voice-eyebrow">HUMAN MODE</span>
+          <h2>Voice Studio</h2>
+        </div>
+        <button id="voice-studio-close" type="button" aria-label="Close Voice Studio">×</button>
+      </div>
+      <label>Preset
+        <select id="voice-preset">
+          <option value="custom">Custom</option>
+          <option value="friendly">Friendly Machi</option>
+          <option value="deep">Deep cinematic male</option>
+          <option value="calm">Calm intelligent assistant</option>
+          <option value="energetic">Energetic anime companion</option>
+        </select>
+      </label>
+      <label>Voice
+        <select id="voice-select"></select>
+      </label>
+      <label>Language
+        <select id="voice-language">
+          <option value="en-IN">Tanglish / English</option>
+          <option value="en-US">English</option>
+          <option value="ta-IN">Tamil</option>
+        </select>
+      </label>
+      <label>Pitch <output id="pitch-value">0.90</output>
+        <input id="voice-pitch" type="range" min="0.5" max="2" step="0.05" value="0.90">
+      </label>
+      <label>Speed <output id="speed-value">0.95</output>
+        <input id="voice-speed" type="range" min="0.5" max="2" step="0.05" value="0.95">
+      </label>
+      <label>Volume <output id="volume-value">100%</output>
+        <input id="voice-volume" type="range" min="0" max="100" step="5" value="100">
+      </label>
+      <div class="voice-studio-actions">
+        <button id="voice-preview" type="button">PREVIEW VOICE</button>
+        <button id="voice-reset" type="button">RESET</button>
+        <button id="voice-save" type="submit">SAVE SETTINGS</button>
+      </div>
+      <p id="voice-status" class="voice-status" role="status"></p>
+    </form>
+  </dialog>
+  <script src="/app.js"></script>
+</body>
+</html>
