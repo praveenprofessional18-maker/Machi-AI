@@ -20,3 +20,8 @@ def test_new_task_has_no_result(tmp_path):
 def test_task_ids_are_unique(tmp_path):
     db = make(tmp_path)
     assert db.create_task("a") != db.create_task("b")
+
+def test_blank_title_uses_default(tmp_path):
+    db = make(tmp_path)
+    chat = db.create_conversation("  ")
+    assert db.get_conversation_title(chat) == "New conversation"
