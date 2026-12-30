@@ -107,3 +107,108 @@ def test_chat_stream_persists_conversation() -> None:
         server.shutdown()
         server.server_close()
         server.temp_dir.cleanup()
+
+
+def test_conversation_context_is_bounded() -> None:
+    server, provider, base_url = _server()
+    try:
+        _, body = _post(f"{base_url}/api/conversations", {"title": "Bounded"})
+        conversation_id = json.loads(body)["conversation_id"]
+        storage = server.storage
+        storage.add_message(conversation_id, "user", "old")
+        storage.add_message(conversation_id, "assistant", "old answer")
+        _post(
+            f"{base_url}/api/chat",
+            {"conversation_id": conversation_id, "message": "new"},
+        )
+        assert [item["content"] for item in provider.messages] == [
+            provider.messages[0]["content"],
+            "old answer",
+            "new",
+        ]
+        assert provider.messages[0]["role"] == "system"
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+
+
+def test_digital_brain_understands_distinct_requests() -> None:
+    brain = DigitalBrain()
+    arithmetic = brain.understand("Calculate 25 + 75.", "english")
+    tamil = brain.understand("Linux-ஐ தமிழ் விளக்கம் செய்", "tamil")
+    tanglish = brain.understand("En laptop slow ah irukku, why?", "tanglish")
+    assert arithmetic.intent == "conversation"
+    assert arithmetic.language == "english"
+    assert tamil.language == "tamil"
+    assert tanglish.language == "tanglish"
+    assert brain.relevant_memory(
+        "What is my name?",
+        [{"key": "preferred_name", "value": "Arun"}],
+    )[0]["value"] == "Arun"
+
+
+def test_dynamic_prompt_contains_no_repeated_reply_templates() -> None:
+    from machi_ai.server import MACHI_SYSTEM_PROMPT
+
+    assert "Naan nalla irukken" not in MACHI_SYSTEM_PROMPT
+    assert "Vanakkam" not in MACHI_SYSTEM_PROMPT
+    assert "Answer the actual user question" in MACHI_SYSTEM_PROMPT
+
+
+def test_lightweight_model_selection_and_memory_context() -> None:
+    provider = OllamaProvider(preferred_model="qwen2.5:0.5b")
+    assert provider._select_lightweight_model(
+        ("llama3.2:3b", "qwen2.5:0.5b", "phi3:2b")
+    ) == "qwen2.5:0.5b"
+
+    server, provider, base_url = _server()
+    try:
+        _, body = _post(f"{base_url}/api/conversations", {"title": "Memory"})
+        conversation_id = json.loads(body)["conversation_id"]
+        _post(
+            f"{base_url}/api/chat",
+            {"conversation_id": conversation_id, "message": "My name is Arun."},
+        )
+        assert server.storage.get_memory("preferred_name") == "Arun"
+        assert server.storage.get_conversation_title(conversation_id) == "Memory"
+        _, previous_body = _post(
+            f"{base_url}/api/chat",
+            {"conversation_id": conversation_id, "message": "What was my previous question?"},
+        )
+        assert b"My name is Arun" in previous_body
+        _post(
+            f"{base_url}/api/chat",
+            {"conversation_id": conversation_id, "message": "Correct preferred_name to Bala."},
+        )
+        assert server.storage.get_memory("preferred_name") == "Bala"
+        _post(
+            f"{base_url}/api/chat",
+            {"conversation_id": conversation_id, "message": "Forget preferred_name"},
+        )
+        assert server.storage.get_memory("preferred_name") is None
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+
+
+def test_live_ollama_inference_when_model_available() -> None:
+    provider = OllamaProvider(
+        os.environ.get("MACHI_OLLAMA_URL", "http://127.0.0.1:11434"),
+        timeout=10,
+        context_limit=4,
+    )
+    status = provider.detect()
+    if not status.available:
+        pytest.skip(f"Ollama unavailable: {status.error}")
+    model = os.environ.get("MACHI_OLLAMA_MODEL") or (
+        status.models[0] if status.models else None
+    )
+    if not model:
+        pytest.skip("Ollama is available but no model is installed")
+    response = "".join(provider.stream_chat(
+        [{"role": "user", "content": "Reply with exactly: MACHI OK"}],
+        model,
+    ))
+    assert response.strip()
