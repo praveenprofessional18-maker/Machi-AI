@@ -42,3 +42,8 @@ def test_message_limit_keeps_latest(tmp_path):
 def test_missing_chat_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="does not exist"):
         make(tmp_path).add_message(999, "user", "hi")
+
+def test_memory_round_trip(tmp_path):
+    db = make(tmp_path)
+    db.set_memory("city", "Chennai")
+    assert db.get_memory("city") == "Chennai"
