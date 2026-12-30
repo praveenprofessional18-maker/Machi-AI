@@ -23,3 +23,8 @@ def test_approved_write_overwrites(tmp_path):
     tools.write_file("a.txt", "one")
     tools.write_file("a.txt", "two", approved=True)
     assert tools.read_file("a.txt").data["content"] == "two"
+
+def test_large_file_is_not_read(tmp_path):
+    (tmp_path / "a.txt").write_text("12345", encoding="utf-8")
+    with pytest.raises(ToolError, match="limit"):
+        FileTools(tmp_path, max_file_bytes=2).read_file("a.txt")
