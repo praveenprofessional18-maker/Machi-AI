@@ -28,3 +28,6 @@ def test_large_file_is_not_read(tmp_path):
     (tmp_path / "a.txt").write_text("12345", encoding="utf-8")
     with pytest.raises(ToolError, match="limit"):
         FileTools(tmp_path, max_file_bytes=2).read_file("a.txt")
+
+def test_result_keeps_data():
+    assert ToolResult("completed", "ok", data={"a": 1}).to_dict()["data"] == {"a": 1}
