@@ -5,3 +5,6 @@ def test_tamil_script_is_detected():
 
 def test_requested_language_wins():
     assert DigitalBrain().understand("hello", "tanglish").language == "tanglish"
+
+def test_long_message_is_complex():
+    assert DigitalBrain().understand("word " * 18).complexity == "complex"
