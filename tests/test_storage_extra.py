@@ -47,3 +47,9 @@ def test_memory_round_trip(tmp_path):
     db = make(tmp_path)
     db.set_memory("city", "Chennai")
     assert db.get_memory("city") == "Chennai"
+
+def test_memory_can_be_deleted(tmp_path):
+    db = make(tmp_path)
+    db.set_memory("k", "v")
+    assert db.delete_memory("k") is True
+    assert db.get_memory("k") is None
