@@ -115,3 +115,120 @@ def test_server_document_human_and_avatar_endpoints(
         assert human["three"]["available"] is False
         assert human["three"]["fallback"] == "2d"
         assert "3D model" in human["three"]["reason"]
+        _, body = _post(
+            f"{base_url}/api/documents/upload",
+            {"filename": "notes.md", "content": "# MACHI\nActual test"},
+        )
+        assert json.loads(body)["status"] == "completed"
+        _, body = _post(
+            f"{base_url}/api/documents/analyse",
+            {"filename": "notes.md"},
+        )
+        assert json.loads(body)["summary"]["words"] == 3
+        _, body = _post(
+            f"{base_url}/api/documents/report",
+            {"filename": "notes.md"},
+        )
+        assert json.loads(body)["status"] == "completed"
+        webp = original_avatar
+        data_url = "data:image/webp;base64," + base64.b64encode(webp).decode("ascii")
+        _, body = _post(f"{base_url}/api/assets/avatar", {"data_url": data_url})
+        assert json.loads(body)["status"] == "completed"
+        with urllib.request.urlopen(f"{base_url}/assets/machi-avatar.webp", timeout=5) as response:
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "image/webp"
+        with urllib.request.urlopen(f"{base_url}/human.js", timeout=5) as response:
+            assert b"MachiHumanMode" in response.read()
+        with urllib.request.urlopen(f"{base_url}/", timeout=5) as response:
+            assert b'id="machi-character"' in response.read()
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+        avatar.write_bytes(original_avatar)
+
+
+def test_server_serves_animated_avatar_assets() -> None:
+    server, _, base_url = _server()
+    try:
+        for path, marker in (
+            ("/avatar/avatar.js", b"MachiAvatar"),
+            ("/avatar/avatar.css", b"machi-avatar"),
+            ("/avatar/assets/poses.png", None),
+            ("/avatar/assets/avatar.png", None),
+        ):
+            with urllib.request.urlopen(f"{base_url}{path}", timeout=5) as response:
+                assert response.status == 200
+                content = response.read()
+                if marker:
+                    assert marker in content
+                else:
+                    assert len(content) > 100
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+
+
+def test_living_ui_and_voice_studio_assets() -> None:
+    server, _, base_url = _server()
+    try:
+        with urllib.request.urlopen(f"{base_url}/", timeout=5) as response:
+            index = response.read()
+        assert b'living-avatar-button' in index
+        assert b'ai-core' in index
+        assert b'voice-studio' in index
+        assert b'machi-character' in index
+        with urllib.request.urlopen(f"{base_url}/style.css", timeout=5) as response:
+            style = response.read()
+        assert b'ai-core-orbit' in style
+        assert b'living-avatar-button' in style
+        with urllib.request.urlopen(f"{base_url}/human.js", timeout=5) as response:
+            human_js = response.read()
+        assert b'MACHI_VOICE_SETTINGS' not in human_js or b'voice.settings' in human_js
+        assert b'voiceStudioOpen' in human_js
+        assert b'SpeechSynthesisUtterance' in human_js
+        assert b'echoCancellation' in human_js
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+
+
+def test_app_core_and_voice_state_wiring() -> None:
+    server, _, base_url = _server()
+    try:
+        with urllib.request.urlopen(f"{base_url}/app.js", timeout=5) as response:
+            app_js = response.read()
+        assert b'setCoreState' in app_js
+        assert b'"thinking"' in app_js
+        assert b'"generating"' in app_js
+        assert b'"completed"' in app_js
+        assert b'"error"' in app_js
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
+
+
+def test_server_rejects_unapproved_origin() -> None:
+    server, _, base_url = _server()
+    try:
+        host, port_text = base_url.rsplit(":", 1)
+        connection = http.client.HTTPConnection(host.replace("http://", ""), int(port_text), timeout=5)
+        connection.request(
+            "POST",
+            "/api/conversations",
+            body='{"title":"Origin"}',
+            headers={
+                "Content-Type": "application/json",
+                "Origin": "http://evil.example",
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 403
+        connection.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.temp_dir.cleanup()
