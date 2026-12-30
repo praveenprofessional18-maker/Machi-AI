@@ -31,3 +31,10 @@ def test_title_can_change(tmp_path):
     chat = db.create_conversation("a")
     db.update_conversation_title(chat, "b")
     assert db.get_conversation_title(chat) == "b"
+
+def test_message_limit_keeps_latest(tmp_path):
+    db = make(tmp_path)
+    chat = db.create_conversation()
+    db.add_message(chat, "user", "old")
+    db.add_message(chat, "user", "new")
+    assert [m["content"] for m in db.get_messages(chat, 1)] == ["new"]
