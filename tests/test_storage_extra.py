@@ -16,3 +16,7 @@ def test_new_task_is_pending(tmp_path):
 def test_new_task_has_no_result(tmp_path):
     db = make(tmp_path)
     assert db.get_task(db.create_task("x"))["result"] is None
+
+def test_task_ids_are_unique(tmp_path):
+    db = make(tmp_path)
+    assert db.create_task("a") != db.create_task("b")
