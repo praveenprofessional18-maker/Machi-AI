@@ -8,3 +8,6 @@ def test_requested_language_wins():
 
 def test_long_message_is_complex():
     assert DigitalBrain().understand("word " * 18).complexity == "complex"
+
+def test_single_pronoun_is_ambiguous():
+    assert DigitalBrain().understand("this").uncertainty == "The reference is ambiguous."
