@@ -38,3 +38,7 @@ def test_message_limit_keeps_latest(tmp_path):
     db.add_message(chat, "user", "old")
     db.add_message(chat, "user", "new")
     assert [m["content"] for m in db.get_messages(chat, 1)] == ["new"]
+
+def test_missing_chat_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="does not exist"):
+        make(tmp_path).add_message(999, "user", "hi")
