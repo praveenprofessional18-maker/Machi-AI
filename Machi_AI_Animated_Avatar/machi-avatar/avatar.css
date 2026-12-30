@@ -1,0 +1,29 @@
+.machi-avatar {
+  position: relative;
+  width: min(100%, 290px);
+  aspect-ratio: var(--machi-frame-ratio, 1 / 1.8);
+  isolation: isolate;
+  overflow: hidden;
+  margin-inline: auto;
+}
+.machi-avatar__sprite {
+  position: absolute;
+  inset: 0;
+  background: url("./assets/avatar.png") center / contain no-repeat;
+  transform-origin: 50% 92%;
+  animation: machi-breathe 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+.machi-avatar[data-state="listening"] .machi-avatar__sprite { animation: machi-listen 3s ease-in-out infinite; }
+.machi-avatar[data-state="thinking"] .machi-avatar__sprite { animation: machi-think 2.6s ease-in-out infinite; }
+.machi-avatar[data-state="speaking"] .machi-avatar__sprite { animation: machi-speak 1.3s ease-in-out infinite; }
+.machi-avatar[data-state="greeting"] .machi-avatar__sprite,
+.machi-avatar[data-state="happy"] .machi-avatar__sprite { animation: machi-happy 2.2s ease-in-out infinite; }
+.machi-avatar[data-state="explaining"] .machi-avatar__sprite { animation: machi-speak 2.4s ease-in-out infinite; }
+.machi-avatar[data-state="error"] .machi-avatar__sprite { animation: machi-think 3.1s ease-in-out infinite; }
+@keyframes machi-breathe { 0%,100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(-2px) scaleY(1.012); } }
+@keyframes machi-listen { 0%,100% { transform: rotate(-1deg); } 50% { transform: rotate(1deg) translateY(-2px); } }
+@keyframes machi-think { 0%,100% { transform: rotate(-.7deg); } 50% { transform: rotate(.7deg); } }
+@keyframes machi-speak { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes machi-happy { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px) scale(1.012); } }
+@media (prefers-reduced-motion: reduce) { .machi-avatar__sprite { animation: none !important; } }
