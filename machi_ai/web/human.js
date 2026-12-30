@@ -307,3 +307,158 @@
       chunks = [];
       recorder = new MediaRecorder(stream);
       recorder.ondataavailable = event => chunks.push(event.data);
+      recorder.onstop = async () => {
+        setState("thinking");
+        const blob = new Blob(chunks, {type: recorder.mimeType});
+        const buffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        bytes.forEach(value => binary += String.fromCharCode(value));
+        const audioBase64 = btoa(binary);
+        try {
+          const result = await api("/api/human/transcribe", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({audio_base64: audioBase64, language: languageSelect.value})
+          });
+          await sendText(result.text);
+        } catch (error) {
+          showError(error.message);
+          setState("error");
+        }
+      };
+      recorder.start();
+      setState("listening");
+    } catch (error) {
+      showError(error.message);
+      setState("error");
+    }
+  }
+
+  function stopListening() {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+
+  async function activate() {
+    overlay.hidden = false;
+    try {
+      await ensureCharacter();
+      setState("idle");
+      const status = await api("/api/human/status");
+      languageSelect.value = {
+        english: "en-US",
+        tamil: "ta-IN",
+        tanglish: "en-IN",
+        auto: "en-IN"
+      }[status.language] || "en-IN";
+    } catch (error) {
+      showError(error.message);
+      setState("error");
+    }
+  }
+
+  populateVoices();
+  syncVoiceControls();
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.addEventListener?.("voiceschanged", populateVoices);
+  }
+
+  voiceStudioOpen.onclick = () => {
+    populateVoices();
+    syncVoiceControls();
+    voiceStatus.textContent = "";
+    voiceStudio.showModal();
+  };
+  voiceStudioClose.onclick = () => voiceStudio.close();
+  voicePreset.onchange = () => {
+    const presets = {
+      friendly: {pitch: 0.90, speed: 0.95},
+      deep: {pitch: 0.70, speed: 0.88},
+      calm: {pitch: 0.85, speed: 0.82},
+      energetic: {pitch: 1.25, speed: 1.12}
+    };
+    const preset = presets[voicePreset.value];
+    if (preset) {
+      voicePitch.value = String(preset.pitch);
+      voiceSpeed.value = String(preset.speed);
+      pitchValue.value = preset.pitch.toFixed(2);
+      speedValue.value = preset.speed.toFixed(2);
+    }
+  };
+  voicePitch.oninput = () => pitchValue.value = Number(voicePitch.value).toFixed(2);
+  voiceSpeed.oninput = () => speedValue.value = Number(voiceSpeed.value).toFixed(2);
+  voiceVolume.oninput = () => volumeValue.value = `${voiceVolume.value}%`;
+  voicePreview.onclick = () => {
+    if (!("speechSynthesis" in window)) {
+      voiceStatus.textContent = "Web Speech synthesis is unavailable.";
+      return;
+    }
+    const previewText = voiceLanguage.value === "ta-IN"
+      ? "வணக்கம், நான் மாட்சி."
+      : "Hello, I am Machi, your personal assistant.";
+    const utterance = new SpeechSynthesisUtterance(previewText);
+    utterance.lang = voiceLanguage.value;
+    utterance.pitch = Number(voicePitch.value);
+    utterance.rate = Number(voiceSpeed.value);
+    utterance.volume = Number(voiceVolume.value) / 100;
+    const voices = window.speechSynthesis.getVoices();
+    const selected = voices.find(voice => voice.voiceURI === voiceSelect.value);
+    if (selected) utterance.voice = selected;
+    utterance.onstart = () => { voiceStatus.textContent = "Playing voice preview."; setState("speaking"); };
+    utterance.onend = () => { voiceStatus.textContent = "Preview complete."; setState("idle"); };
+    utterance.onerror = event => { voiceStatus.textContent = `Preview unavailable: ${event.error}.`; setState("error"); };
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  };
+  voiceReset.onclick = () => {
+    voiceSettings = {...DEFAULT_VOICE_SETTINGS};
+    localStorage.removeItem(VOICE_STORAGE_KEY);
+    syncVoiceControls();
+    populateVoices();
+    voiceStatus.textContent = "Defaults restored.";
+  };
+  voiceStudioForm.onsubmit = event => {
+    event.preventDefault();
+    saveVoiceSettings();
+  };
+
+  micButton.onclick = startListening;
+  muteButton.onclick = () => {
+    muted = !muted;
+    muteButton.textContent = muted ? "UNMUTE" : "MUTE";
+    if (muted) {
+      window.speechSynthesis.cancel();
+      setState("idle");
+    }
+  };
+  stopButton.onclick = () => {
+    stopListening();
+    window.speechSynthesis.cancel();
+    setState("idle");
+  };
+  textForm.onsubmit = async event => {
+    event.preventDefault();
+    const message = textInput.value.trim();
+    if (!message) return;
+    textInput.value = "";
+    try {
+      await sendText(message);
+    } catch (error) {
+      showError(error.message);
+      setState("error");
+    }
+  };
+  document.getElementById("human-back").onclick = () => {
+    stopListening();
+    window.speechSynthesis.cancel();
+    overlay.hidden = true;
+  };
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && character) character.setState("idle");
+  });
+
+  window.MachiHumanMode = {activate};
+})();
