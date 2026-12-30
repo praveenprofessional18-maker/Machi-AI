@@ -25,3 +25,9 @@ def test_blank_title_uses_default(tmp_path):
     db = make(tmp_path)
     chat = db.create_conversation("  ")
     assert db.get_conversation_title(chat) == "New conversation"
+
+def test_title_can_change(tmp_path):
+    db = make(tmp_path)
+    chat = db.create_conversation("a")
+    db.update_conversation_title(chat, "b")
+    assert db.get_conversation_title(chat) == "b"
