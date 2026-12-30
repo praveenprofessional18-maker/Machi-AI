@@ -221,3 +221,100 @@ class TaskStorage:
                 (conversation_id,),
             )
             return int(cursor.lastrowid)
+
+    def get_messages(self, conversation_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT id, conversation_id, role, content, created_at FROM messages "
+                "WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
+                (conversation_id, max(1, min(limit, 100))),
+            ).fetchall()
+            return [dict(row) for row in reversed(rows)]
+
+    def get_previous_user_message(self, conversation_id: int) -> str | None:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT content FROM messages "
+                "WHERE conversation_id=? AND role='user' "
+                "ORDER BY id DESC LIMIT 2",
+                (conversation_id,),
+            ).fetchall()
+            if len(rows) < 2:
+                return None
+            return str(rows[1]["content"])
+
+    def get_status_counts(self) -> dict[str, int]:
+        with self._connection() as connection:
+            result: dict[str, int] = {}
+            for table in ("tasks", "conversations", "messages", "agent_runs"):
+                result[table] = int(connection.execute(
+                    f"SELECT COUNT(*) FROM {table}"
+                ).fetchone()[0])
+            return result
+
+    def list_tasks(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT id, request, status, result_json, created_at, updated_at "
+                "FROM tasks ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 100)),),
+            ).fetchall()
+            tasks = []
+            for row in rows:
+                item = dict(row)
+                item["result"] = json.loads(item.pop("result_json")) if item["result_json"] else None
+                tasks.append(item)
+            return tasks
+
+    def create_permission_request(
+        self,
+        task_id: int,
+        conversation_id: int | None,
+        action: dict[str, Any],
+    ) -> int:
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "INSERT INTO permission_requests "
+                "(task_id, conversation_id, action_json, status) VALUES (?, ?, ?, 'pending')",
+                (task_id, conversation_id, json.dumps(action, sort_keys=True)),
+            )
+            return int(cursor.lastrowid)
+
+    def get_permission_request(self, permission_id: int) -> dict[str, Any] | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM permission_requests WHERE id=?", (permission_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            item = dict(row)
+            item["action"] = json.loads(item.pop("action_json"))
+            item["result"] = json.loads(item.pop("result_json")) if item["result_json"] else None
+            return item
+
+    def list_permission_requests(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM permission_requests ORDER BY id DESC LIMIT ?",
+                (max(1, min(limit, 100)),),
+            ).fetchall()
+            requests = []
+            for row in rows:
+                item = dict(row)
+                item["action"] = json.loads(item.pop("action_json"))
+                item["result"] = json.loads(item.pop("result_json")) if item["result_json"] else None
+                requests.append(item)
+            return requests
+
+    def update_permission_request(
+        self,
+        permission_id: int,
+        status: str,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE permission_requests SET status=?, result_json=?, "
+                "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (status, json.dumps(result) if result is not None else None, permission_id),
+            )
