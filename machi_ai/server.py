@@ -272,3 +272,137 @@ class MachiRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"status": "completed", "key": key.strip(), "value": value})
         else:
             self.send_error(404)
+
+    def do_DELETE(self) -> None:
+        path = urlparse(self.path).path
+        if path.startswith("/api/memory/") and not self._validate_origin():
+            return
+        if path.startswith("/api/memory/"):
+            key = path.rsplit("/", 1)[-1]
+            from urllib.parse import unquote
+
+            key = unquote(key)
+            deleted = self.machi_server.storage.delete_memory(key)
+            if deleted:
+                self.machi_server.storage.record_audit("memory.deleted", {"key": key})
+                self._send_json(200, {"status": "completed", "key": key})
+            else:
+                self._send_json(404, {"error": "Memory key does not exist"})
+            return
+        self.send_error(404)
+
+    def _handle_status(self) -> None:
+        settings = self.machi_server.settings
+        hardware = detect_hardware(settings.data_dir)
+        usage = detect_resource_usage(settings.data_dir)
+        inference = self.machi_server.provider.detect()
+        self._send_json(200, {
+            "hardware": hardware.to_dict(),
+            "usage": usage,
+            "inference": inference.to_dict(),
+            "agents": {
+                "available": 3,
+                "profiles": [
+                    "core.intent_classifier",
+                    "core.task_planner",
+                    "core.capability_check",
+                ],
+            },
+            "counts": self.machi_server.storage.get_status_counts(),
+            "language": self.machi_server.settings.language_preference,
+        })
+
+    def _handle_browser_analyse(self, body: dict[str, Any]) -> None:
+        url = body.get("url")
+        approved = body.get("approved", False)
+        if not isinstance(url, str) or not isinstance(approved, bool):
+            self._send_json(400, {"error": "url and approved are required"})
+            return
+        try:
+            result = self.machi_server.browser.analyse(url, approved)
+            self._send_json(200, result.to_dict())
+        except ToolError as exc:
+            self._send_json(400, {"error": str(exc)})
+
+    def _handle_document_upload(self, body: dict[str, Any]) -> None:
+        filename = body.get("filename")
+        content = body.get("content")
+        encoding = body.get("encoding", "utf-8")
+        approved = body.get("approved", False)
+        if (
+            not isinstance(filename, str)
+            or not isinstance(content, str)
+            or not isinstance(encoding, str)
+            or not isinstance(approved, bool)
+        ):
+            self._send_json(400, {"error": "filename, content, encoding and approved are required"})
+            return
+        try:
+            result = self.machi_server.documents.upload(
+                filename, content, encoding, approved
+            )
+            self._send_json(201 if result.status == "completed" else 202, result.to_dict())
+        except ToolError as exc:
+            self._send_json(400, {"error": str(exc)})
+
+    def _handle_document_analyse(self, body: dict[str, Any]) -> None:
+        filename = body.get("filename")
+        if not isinstance(filename, str):
+            self._send_json(400, {"error": "filename is required"})
+            return
+        try:
+            self._send_json(200, self.machi_server.documents.analyse(filename).to_dict())
+        except ToolError as exc:
+            self._send_json(400, {"error": str(exc)})
+
+    def _handle_document_report(self, body: dict[str, Any]) -> None:
+        filename = body.get("filename")
+        approved = body.get("approved", False)
+        if not isinstance(filename, str) or not isinstance(approved, bool):
+            self._send_json(400, {"error": "filename and approved are required"})
+            return
+        try:
+            result = self.machi_server.documents.generate_report(filename, approved)
+            self._send_json(201 if result.status == "completed" else 202, result.to_dict())
+        except ToolError as exc:
+            self._send_json(400, {"error": str(exc)})
+
+    def _handle_human_transcribe(self, body: dict[str, Any]) -> None:
+        audio = body.get("audio_base64")
+        language = body.get("language", "en-US")
+        if not isinstance(audio, str) or not isinstance(language, str):
+            self._send_json(400, {"error": "audio_base64 and language are required"})
+            return
+        try:
+            text = self.machi_server.stt.transcribe(audio, language)
+            self._send_json(200, {"text": text})
+        except RuntimeError as exc:
+            self._send_json(503, {"error": str(exc)})
+
+    def _handle_avatar_upload(self, body: dict[str, Any]) -> None:
+        data_url = body.get("data_url")
+        if not isinstance(data_url, str) or not data_url.startswith(
+            "data:image/webp;base64,"
+        ):
+            self._send_json(400, {"error": "A WebP data URL is required"})
+            return
+        try:
+            data = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+        except (ValueError, binascii.Error):
+            self._send_json(400, {"error": "Invalid WebP data"})
+            return
+        if len(data) > 2_000_000 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+            self._send_json(400, {"error": "Invalid or oversized WebP data"})
+            return
+        asset = AVATAR_PATH
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(data)
+        self._send_json(200, {"status": "completed", "path": str(asset)})
+
+    def _handle_chat(self, body: dict[str, Any]) -> None:
+        conversation_id = body.get("conversation_id")
+        message = body.get("message")
+        model = body.get("model")
+        language = body.get("language", self.machi_server.settings.language_preference)
+        if not isinstance(conversation_id, int):
+            self._send_json(400, {"error": "conversation_id must be an integer"})
