@@ -110,3 +110,116 @@
 - Current host status: 8.297 GB RAM, 12 CPUs, 90.98% RAM used at measurement time.
 
 ## Milestone 2 - Completion Check
+
+- Ollama installation: official Windows package `Ollama.Ollama` version 0.40.25 installed
+  through Winget; installer hash verified by Winget.
+- Model: `qwen2.5:0.5b` detected, Q4_K_M, 397,821,319 bytes.
+- Available RAM before inference: 1.06 GB; after a single real chat: 0.55 GB.
+- Real chat latency: 3,225 ms for `MACHI OK`.
+- Persistent-memory test: two real turns completed in 350 ms and 298 ms.
+- Memory result: second turn returned `ORANGE-17` from persisted conversation context.
+- Persisted database roles: `user,assistant,user,assistant`.
+- Available RAM during memory test: 0.70 GB before and after.
+- Regression suite: 9 passed in 2.50 seconds.
+- Live server: `http://127.0.0.1:8000` returned HTTP 200 with Ollama available and the
+  `qwen2.5:0.5b` model detected.
+
+## Milestone 3 - Verified
+
+- Command: `python -m pytest`
+- Result: 14 passed, 1 skipped in 4.44 seconds.
+- File tools: actual create, read, list, search, overwrite approval, and edit verified.
+- Path safety: traversal rejection verified; symlink escape test skipped when symlink creation
+  was unavailable on the host.
+- Commands: `python --version` executed through the allowlist; unsafe command and arguments
+  rejected.
+- Router: supported natural-language file and command requests executed without inference.
+- Permission flow: approval endpoint changed a file from `hello-from-machi` to `changed`.
+- Conversation persistence: messages remained available after a server restart.
+- Live server: `http://127.0.0.1:8000` returned HTTP 200.
+- Live file chat: create, read, and list completed in 34 ms, 24 ms, and 20 ms.
+- Live approval: edit required permission; approval completed and read returned `changed`.
+- Live command: `check python version` returned Python 3.15.2.
+- Resource sample: available RAM 0.66 GB; MACHI Python process working set 19.05 MB;
+  Ollama process working set 6.21 MB.
+
+## Milestone 4 - Verified
+
+- Command: `python -m pytest -rs`
+- Result: 17 passed, 1 skipped in 7.23 seconds.
+- Skipped test: `test_workspace_rejects_symlink_escape` in Milestone 3. The test skipped
+  because Windows symlink creation is unavailable without elevated privilege.
+- Website generation: real portfolio project created with `index.html`, `styles.css`, and
+  `script.js`; HTML markers, linked assets, and responsive `@media` CSS validated.
+- Preview: live generated portfolio returned HTTP 200.
+- Preview isolation: `/api/status` under the preview URL returned HTTP 404.
+- Protection: recreating the existing portfolio required approval.
+- Preview shutdown: stop endpoint returned `stopped`; preview URL then returned HTTP 000.
+- Browser visual check: unavailable; no visual layout claim is made.
+- Live server: `http://127.0.0.1:8000` returned HTTP 200.
+- Live generation latency: 32 ms.
+- Resource sample: available RAM 0.77 GB; MACHI server working set 35.09 MB;
+  Ollama working set 22.12 MB.
+
+## Milestone 5 - Verified
+
+- Command: `python -m pytest`
+- Result: 22 passed, 1 skipped in 8.53 seconds.
+- Browser automation: Python Playwright package unavailable; backend reports clear
+  unavailable status without installing software.
+- Actual browser test: integrated browser opened MACHI AI and the generated portfolio
+  preview, captured real screenshots, and verified the preview page.
+- Responsive test: 375 px viewport, 360 px document scroll width, and responsive media
+  style applied; no horizontal overflow.
+- Document processing: TXT, CSV, JSON, Markdown upload, bounded analysis, and Markdown
+  report generation passed.
+- Optional PDF/DOCX: modules were not installed; unavailable status is explicit.
+- Origin validation: unapproved Origin header rejected with HTTP 403.
+- Human Mode: supplied portrait displayed from an actual WebP asset, real MACHI model text
+  response returned, and state changed through `THINKING` to `IDLE`.
+- Browser capability check: `speechSynthesis=true`, 5 voices detected,
+  `MediaRecorder=true`, `getUserMedia=true`.
+- Local speech-to-text: unavailable because no local STT endpoint was configured; text
+  fallback remained operational.
+- Resource sample: available RAM 0.72 GB; MACHI server working set 28.81 MB;
+  Ollama working set 16.41 MB.
+- Skipped test: `test_workspace_rejects_symlink_escape` remains skipped because Windows
+  symlink creation is unavailable without elevated privilege.
+
+## Reliability and memory repair - Verified
+
+- Command: `.venv\Scripts\python.exe -m pytest -q`
+- Result: 23 passed, 1 skipped.
+- Added verification: lightweight Ollama model selection prefers configured or 0.5B models,
+  SQLite memory is persisted and listed, conversation titles can be updated, delete-file
+  actions require approval, and compile/diff natural-language commands use the allowlist.
+- Live server: port 8001 returned HTTP 200 after restart.
+
+## Digital Brain repeated-response repair - Verified
+
+- Command: `.venv\Scripts\python.exe -m pytest -q`
+- Result: 27 passed, 1 skipped.
+- Static regression: removed repeated Tanglish response templates from the system prompt.
+- Brain verification: English, Tamil, and Tanglish language analysis passed.
+- Memory verification: explicit preference recording, correction, deletion, and relevant
+  memory retrieval passed.
+- Context verification: live SSE chat recalled `Calculate 25 + 75.` as the exact previous
+  question.
+- Live Ollama: dynamic answers were returned for name, cybersecurity, arithmetic, and
+  calculator questions. The 0.5B model remains lightweight and may be less fluent for
+  complex Tamil/Tanglish prose; no fabricated fallback answer is used.
+
+## Animated character integration - Verified
+
+- Command: `python -m pytest -q`
+- JavaScript syntax: `node --check` passed for `human.js` and `avatar.js`.
+- Automated result: 29 passed, 1 skipped.
+- Asset HTTP verification: `/`, `/avatar/avatar.css`, `/avatar/avatar.js`,
+  `/avatar/assets/poses.png`, and `/avatar/assets/avatar.png` returned HTTP 200.
+- Live browser: Human Mode loaded, the supplied full-body anime character was visible,
+  and the 25 + 75 text request reached the real Ollama-backed SSE chat.
+- State wiring: idle, listening, thinking, speaking, greeting, happy, explaining, and
+  error state names are supported by the supplied asset package or its existing pose
+  sequences. Confused and sleeping poses are not claimed because no supplied rig exists.
+- Lip-sync limitation: mouth movement is approximate frame playback tied to speech
+  start/end; accurate phoneme or audio-amplitude lip-sync was not claimed.
