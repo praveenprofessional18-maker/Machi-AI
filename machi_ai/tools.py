@@ -152,3 +152,133 @@ class FileTools:
             f"Found {len(matches)} files containing '{query}'",
             data={"query": query, "matches": matches},
         )
+
+
+class CommandExecutor:
+    def __init__(self, workspace: Path, timeout: float = 30.0, output_limit: int = 65_536) -> None:
+        self.workspace = workspace.resolve()
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.timeout = timeout
+        self.output_limit = output_limit
+        self.specs = {
+            "python": CommandSpec(sys.executable, ("--version",)),
+            "python_pytest": CommandSpec(sys.executable, ("-m", "pytest")),
+            "python_compile": CommandSpec(sys.executable, ("-m", "compileall", "-q", ".")),
+            "git_status": CommandSpec(shutil.which("git") or "", ("status", "--short")),
+            "git_diff_stat": CommandSpec(shutil.which("git") or "", ("diff", "--stat")),
+        }
+
+    def execute(self, command: str, arguments: tuple[str, ...] = ()) -> ToolResult:
+        spec = self.specs.get(command)
+        if spec is None:
+            raise ToolError("Command is not allowlisted")
+        if not spec.executable:
+            raise ToolError("Required executable is unavailable")
+        if arguments:
+            raise ToolError("This command does not accept arguments")
+        command_line = [spec.executable, *spec.arguments]
+        try:
+            completed = subprocess.run(
+                command_line,
+                cwd=self.workspace,
+                shell=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=self.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ToolError(f"Command timed out after {self.timeout} seconds") from exc
+        except OSError as exc:
+            raise ToolError(f"Command could not start: {exc}") from exc
+        output = (completed.stdout + completed.stderr)[: self.output_limit]
+        truncated = len(completed.stdout + completed.stderr) > self.output_limit
+        return ToolResult(
+            "completed" if completed.returncode == 0 else "failed",
+            f"Command exited with code {completed.returncode}",
+            data={
+                "command": command,
+                "exit_code": completed.returncode,
+                "output": output,
+                "truncated": truncated,
+            },
+        )
+
+
+class ToolEngine:
+    def __init__(self, workspace: Path) -> None:
+        self.files = FileTools(workspace)
+        self.commands = CommandExecutor(workspace)
+
+    def execute(self, action: dict[str, Any], approved: bool = False) -> ToolResult:
+        name = action.get("action")
+        if not isinstance(name, str):
+            raise ToolError("A typed action is required")
+        try:
+            if name == "create_folder":
+                return self.files.create_folder(str(action.get("path", "")))
+            if name == "read_file":
+                return self.files.read_file(str(action.get("path", "")))
+            if name == "write_file":
+                content = action.get("content")
+                if not isinstance(content, str):
+                    raise ToolError("write_file content must be a string")
+                return self.files.write_file(str(action.get("path", "")), content, approved)
+            if name == "delete_file":
+                return self.files.delete_file(str(action.get("path", "")), approved)
+            if name == "list_files":
+                return self.files.list_files(str(action.get("path", ".")))
+            if name == "search_files":
+                query = action.get("query")
+                if not isinstance(query, str):
+                    raise ToolError("search_files query must be a string")
+                return self.files.search_files(query, str(action.get("path", ".")))
+            if name == "run_command":
+                command = action.get("command")
+                arguments = action.get("arguments", ())
+                if not isinstance(command, str) or not isinstance(arguments, (list, tuple)):
+                    raise ToolError("run_command requires a command and typed arguments")
+                if any(not isinstance(item, str) for item in arguments):
+                    raise ToolError("Command arguments must be strings")
+                return self.commands.execute(command, tuple(arguments))
+            raise ToolError("Action is not supported")
+        except OSError as exc:
+            raise ToolError(f"Filesystem operation failed: {exc}") from exc
+
+    def parse_natural_language(self, request: str) -> dict[str, Any] | None:
+        text = request.strip()
+        lowered = text.lower()
+        if lowered == "run tests" or lowered == "run project tests":
+            return {"action": "run_command", "command": "python_pytest", "arguments": []}
+        if lowered == "check python version":
+            return {"action": "run_command", "command": "python", "arguments": []}
+        if lowered == "show git status":
+            return {"action": "run_command", "command": "git_status", "arguments": []}
+        if lowered == "compile python project":
+            return {"action": "run_command", "command": "python_compile", "arguments": []}
+        if lowered == "show git diff stat":
+            return {"action": "run_command", "command": "git_diff_stat", "arguments": []}
+        match = re.match(r"^create (?:project )?folder\s+(.+)$", text, re.I)
+        if match:
+            return {"action": "create_folder", "path": match.group(1).strip()}
+        match = re.match(r"^create file\s+(.+?)\s+with content\s+([\s\S]*)$", text, re.I)
+        if match:
+            return {"action": "write_file", "path": match.group(1).strip(), "content": match.group(2)}
+        match = re.match(r"^edit file\s+(.+?)\s+with content\s+([\s\S]*)$", text, re.I)
+        if match:
+            return {"action": "write_file", "path": match.group(1).strip(), "content": match.group(2)}
+        match = re.match(r"^read file\s+(.+)$", text, re.I)
+        if match:
+            return {"action": "read_file", "path": match.group(1).strip()}
+        match = re.match(r"^delete file\s+(.+)$", text, re.I)
+        if match:
+            return {"action": "delete_file", "path": match.group(1).strip()}
+        match = re.match(r"^list files(?:\s+in\s+(.+))?$", text, re.I)
+        if match:
+            return {"action": "list_files", "path": match.group(1) or "."}
+        match = re.match(r"^search files for\s+(.+?)(?:\s+in\s+(.+))?$", text, re.I)
+        if match:
+            return {"action": "search_files", "query": match.group(1).strip(), "path": match.group(2) or "."}
+        return None
