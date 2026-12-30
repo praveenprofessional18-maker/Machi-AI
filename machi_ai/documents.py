@@ -112,3 +112,102 @@ class DocumentEngine:
         else:
             raise ToolError("Document extension is not supported")
         return DocumentAnalysis(filename, extension, size, text[:self.max_bytes], summary)
+
+    def generate_report(self, filename: str, approved: bool = False) -> ToolResult:
+        analysis = self.analyse(filename)
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(filename).stem).strip("-") or "document"
+        report_path = self.boundary.resolve(f"{stem}-report.md")
+        if report_path.exists() and not approved:
+            return ToolResult(
+                "approval_required",
+                f"Approval required to overwrite report: {report_path}",
+                action={"action": "generate_document_report", "filename": filename},
+            )
+        report = (
+            f"# Document Report: {analysis.filename}\n\n"
+            f"- Type: `{analysis.extension}`\n"
+            f"- Size: {analysis.size_bytes} bytes\n"
+            f"- Characters: {analysis.summary.get('characters', 0)}\n"
+            f"- Words: {analysis.summary.get('words', 0)}\n"
+            f"- Lines: {analysis.summary.get('lines', 0)}\n\n"
+            "## Summary\n\n"
+            f"{analysis.summary.get('preview', 'No text preview available.')}\n\n"
+            "## Findings\n\n"
+            f"- {analysis.summary.get('findings', 'No findings available.')}\n"
+        )
+        report_path.write_text(report, encoding="utf-8")
+        return ToolResult("completed", f"Generated report: {report_path}",
+                          data={"report_path": str(report_path), "report": report})
+
+    def _text_summary(self, text: str) -> dict[str, Any]:
+        words = re.findall(r"\b[\w'-]+\b", text)
+        preview = text[:1_000].strip()
+        return {
+            "characters": len(text),
+            "words": len(words),
+            "lines": len(text.splitlines()),
+            "preview": preview,
+            "findings": "Text extraction completed with bounded content.",
+        }
+
+    def _csv_summary(self, text: str) -> dict[str, Any]:
+        rows = list(csv.reader(text.splitlines()))[:100]
+        columns = len(rows[0]) if rows else 0
+        preview = "\n".join(",".join(row) for row in rows[:10])
+        return {
+            "characters": len(text),
+            "words": len(re.findall(r"\b[\w'-]+\b", text)),
+            "lines": len(text.splitlines()),
+            "rows": len(rows),
+            "columns": columns,
+            "preview": preview,
+            "findings": f"Parsed up to 100 rows with {columns} columns.",
+        }
+
+    def _json_summary(self, text: str) -> dict[str, Any]:
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ToolError(f"Invalid JSON document: {exc}") from exc
+        if isinstance(value, dict):
+            keys = sorted(str(key) for key in value.keys())[:100]
+            preview = ", ".join(keys)
+            findings = f"JSON object with {len(keys)} sample keys."
+        elif isinstance(value, list):
+            preview = f"{len(value)} array items"
+            findings = f"JSON array with {len(value)} items."
+        else:
+            preview = type(value).__name__
+            findings = "JSON scalar value."
+        return {
+            "characters": len(text),
+            "words": len(re.findall(r"\b[\w'-]+\b", text)),
+            "lines": len(text.splitlines()),
+            "preview": preview,
+            "findings": findings,
+        }
+
+    def _extract_pdf(self, target: Path) -> str:
+        try:
+            import pypdf
+        except ImportError:
+            try:
+                import PyPDF2 as pypdf
+            except ImportError as exc:
+                raise ToolError("Optional PDF support is unavailable") from exc
+        try:
+            reader = pypdf.PdfReader(str(target))
+            return "\n".join(page.extract_text() or "" for page in reader.pages[:100])
+        except Exception as exc:
+            raise ToolError(f"PDF extraction failed: {exc}") from exc
+
+    def _extract_docx(self, target: Path) -> str:
+        try:
+            from docx import Document
+        except ImportError as exc:
+            raise ToolError("Optional DOCX support is unavailable") from exc
+        try:
+            document = Document(str(target))
+            return "\n".join(paragraph.text for paragraph in document.paragraphs[:1000])
+        except Exception as exc:
+            raise ToolError(f"DOCX extraction failed: {exc}") from exc
