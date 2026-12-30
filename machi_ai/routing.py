@@ -93,3 +93,71 @@ class TaskRouter:
         if self.storage and task_id is not None:
             self.storage.update_task(task_id, "completed", result.to_dict())
         return result
+
+    def execute_website_request(
+        self,
+        request: str,
+        conversation_id: int | None = None,
+    ) -> ToolResult | None:
+        if self.website_engine is None:
+            return None
+        spec = self.website_engine.parse_natural_language(request)
+        if spec is None:
+            return None
+        task_id = self.storage.create_task(request) if self.storage else None
+        result = self.website_engine.generate(spec)
+        if result.status == "approval_required":
+            if self.storage and task_id is not None and result.action is not None:
+                permission_id = self.storage.create_permission_request(
+                    task_id, conversation_id, result.action
+                )
+                self.storage.update_task(
+                    task_id,
+                    "approval_required",
+                    {"permission_id": permission_id, "action": result.action},
+                )
+                return ToolResult(
+                    "approval_required",
+                    result.message,
+                    action=result.action,
+                    data={"permission_id": permission_id, "task_id": task_id},
+                )
+            return result
+        if self.storage and task_id is not None:
+            self.storage.update_task(task_id, "completed", result.to_dict())
+        return result
+
+    def approve_permission(self, permission_id: int) -> ToolResult:
+        if self.storage is None or self.tool_engine is None:
+            raise ToolError("Permission approval is unavailable")
+        permission = self.storage.get_permission_request(permission_id)
+        if permission is None:
+            raise ToolError("Permission request does not exist")
+        if permission["status"] != "pending":
+            raise ToolError("Permission request is not pending")
+        if permission["action"].get("action") == "create_website":
+            if self.website_engine is None:
+                raise ToolError("Website generation is unavailable")
+            spec_data = permission["action"].get("spec")
+            if not isinstance(spec_data, dict):
+                raise ToolError("Website specification is invalid")
+            spec = WebsiteSpec(
+                str(spec_data["website_type"]),
+                str(spec_data["title"]),
+                str(spec_data["project_name"]),
+                tuple(str(item) for item in spec_data["sections"]),
+                str(spec_data["theme"]),
+            )
+            result = self.website_engine.generate(spec, approved=True)
+            self.storage.update_permission_request(permission_id, "approved", result.to_dict())
+            self.storage.update_task(permission["task_id"], "completed", result.to_dict())
+            return result
+        try:
+            result = self.tool_engine.execute(permission["action"], approved=True)
+        except ToolError as exc:
+            self.storage.update_permission_request(permission_id, "failed", {"error": str(exc)})
+            self.storage.update_task(permission["task_id"], "failed", {"error": str(exc)})
+            raise
+        self.storage.update_permission_request(permission_id, "approved", result.to_dict())
+        self.storage.update_task(permission["task_id"], "completed", result.to_dict())
+        return result
