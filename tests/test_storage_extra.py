@@ -12,3 +12,7 @@ def test_unknown_task_is_none(tmp_path):
 def test_new_task_is_pending(tmp_path):
     db = make(tmp_path)
     assert db.get_task(db.create_task("x"))["status"] == "pending"
+
+def test_new_task_has_no_result(tmp_path):
+    db = make(tmp_path)
+    assert db.get_task(db.create_task("x"))["result"] is None
