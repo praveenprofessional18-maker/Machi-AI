@@ -17,3 +17,9 @@ def test_workspace_is_created(tmp_path):
 def test_folder_is_created(tmp_path):
     FileTools(tmp_path).create_folder("a/b")
     assert (tmp_path / "a" / "b").is_dir()
+
+def test_approved_write_overwrites(tmp_path):
+    tools = FileTools(tmp_path)
+    tools.write_file("a.txt", "one")
+    tools.write_file("a.txt", "two", approved=True)
+    assert tools.read_file("a.txt").data["content"] == "two"
